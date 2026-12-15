@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="artifact-type" content="dashboard">
+  <meta name="design-style" content="carbon">
+  <title>用語集</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;600;700&family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="engine/style.css">
+</head>
+<body>
+  <!-- このファイルは表示の枠組みだけです。文章はすべて content/ 以下の Markdown にあります。 -->
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="masthead-kicker" id="masthead-kicker"></div>
+      <h1 class="masthead-title" id="masthead-title"></h1>
+      <p class="masthead-lead" id="masthead-lead"></p>
+      <div class="kpi-strip">
+        <div class="kpi-tile">
+          <span class="kpi-label">TOTAL ENTRIES</span>
+          <span class="kpi-value" id="kpi-total">0</span>
+          <span class="kpi-sub" id="kpi-total-sub"></span>
+        </div>
+        <div class="kpi-tile" id="kpi-featured" hidden>
+          <span class="kpi-label" id="kpi-featured-label"></span>
+          <span class="kpi-value" id="kpi-math">0</span>
+          <span class="kpi-sub" id="kpi-featured-sub"></span>
+        </div>
+        <div class="kpi-tile subtle">
+          <span class="kpi-label">CURRENTLY VISIBLE</span>
+          <span class="kpi-value" id="kpi-visible">0</span>
+          <span class="kpi-sub" id="kpi-filter-note">すべての項目を表示中</span>
+        </div>
+        <div class="kpi-tile subtle">
+          <span class="kpi-label">EXPANDED DETAILS</span>
+          <span class="kpi-value" id="kpi-open">0</span>
+          <span class="kpi-sub">図解・解説を展開中の項目</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="page-grid">
+    <aside class="sidebar" aria-label="目次ナビゲーション">
+      <div class="sidebar-panel">
+        <div class="sidebar-heading"><span id="toc-heading">目次ナビゲーション</span></div>
+        <ul class="toc-list" id="sidebar-toc"></ul>
+      </div>
+      <div class="sidebar-panel" id="aux-panel">
+        <div class="sidebar-heading"><span>補助リファレンス</span></div>
+        <ul class="toc-list" id="aux-toc"></ul>
+      </div>
+    </aside>
+
+    <main>
+      <div class="data-warnings" id="data-warnings" role="status" hidden></div>
+
+      <div class="mobile-nav-bar">
+        <div class="field-group">
+          <label class="field-label" for="mobile-cat-select">カテゴリで絞り込み／移動</label>
+          <select id="mobile-cat-select" class="select-field"></select>
+        </div>
+      </div>
+
+      <section class="toolbar" aria-label="検索・フィルター">
+        <div class="toolbar-row">
+          <div class="field-group">
+            <label class="field-label" for="search-input">キーワード検索（用語名・英語表記・提唱者・解説文）</label>
+            <input id="search-input" type="search" class="input-field" placeholder="例：スケーリング、Tao、グッドハート、ゲーデル、反例">
+          </div>
+          <div class="field-group compact">
+            <label class="field-label" for="type-filter">性質・分類フィルター</label>
+            <select id="type-filter" class="select-field"></select>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-secondary" data-action="expand-all">表示中をすべて開く</button>
+            <button type="button" class="btn btn-ghost" data-action="collapse-all">すべて閉じる</button>
+            <button type="button" class="btn btn-ghost" data-action="reset">リセット</button>
+          </div>
+        </div>
+        <div class="context-strip" id="quick-tags"></div>
+      </section>
+
+      <div class="results-bar">
+        <div class="results-count" id="results-status">読み込み中…</div>
+        <div class="results-count">項目をクリックすると解説と図解がインライン展開します</div>
+      </div>
+
+      <div id="glossary-container"></div>
+
+      <section id="usage-cautions" class="editorial-section" hidden>
+        <div class="category-header">
+          <h2 class="category-title"><span id="cautions-title"></span> <span class="category-badge">METHODOLOGY</span></h2>
+          <p class="category-desc" id="cautions-desc"></p>
+        </div>
+        <div class="editorial-grid" id="cautions-grid"></div>
+      </section>
+
+      <section id="context-matrix" class="editorial-section" hidden>
+        <div class="category-header">
+          <h2 class="category-title"><span id="matrix-title"></span> <span class="category-badge" id="matrix-badge"></span></h2>
+          <p class="category-desc" id="matrix-desc"></p>
+        </div>
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>議論の文脈</th>
+                <th>軸となる項目（クリックでジャンプ＆展開）</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span id="footer-left"></span>
+    <span id="footer-right"></span>
+  </footer>
+
+  <!--GLOSSARY_SOURCES-->
+  <script src="engine/parser.js"></script>
+  <script src="engine/diagrams.js"></script>
+  <script src="engine/app.js"></script>
+</body>
+</html>

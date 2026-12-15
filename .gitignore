@@ -1,0 +1,11 @@
+# macOS
+.DS_Store
+
+# Claude Code のローカル設定
+.claude/settings.local.json
+
+# ビルド出力（python3 tools/build.py で再生成）
+dist/
+
+# Python
+__pycache__/

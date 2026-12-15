@@ -824,3 +824,124 @@ button, input, select, textarea { font-family: inherit; }
 }
 .term-prose a { color: var(--primary); }
 .caution-card p + p { margin-top: var(--space-sm); }
+
+/* ---- ランキング表示用の追加 ---- */
+.kpi-wide { grid-column: span 2; }
+@media (max-width: 640px) { .kpi-wide { grid-column: auto; } }
+.mix-bar {
+  display: flex;
+  height: 14px;
+  margin: 0.55rem 0 0.35rem;
+  border-radius: var(--rounded);
+  overflow: hidden;
+  gap: 2px;
+}
+.mix-seg { display: block; min-width: 2px; }
+
+.cat-dot {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  border-radius: 50%;
+  background: var(--cat-color, var(--outline));
+  margin-right: 0.4em;
+  vertical-align: 0.05em;
+  flex-shrink: 0;
+}
+.chip-row { display: contents; }
+.chip-count {
+  font-family: var(--font-label);
+  font-size: 0.7rem;
+  margin-left: 0.45em;
+  opacity: 0.75;
+}
+.context-chip.cat-chip { display: inline-flex; align-items: center; }
+.context-chip.cat-chip.active {
+  background: var(--cat-color, var(--primary));
+  border-color: var(--cat-color, var(--primary));
+  color: #fff;
+}
+.context-chip.cat-chip.active .cat-dot { background: #fff; }
+.toc-btn.cat-toc .toc-label { display: inline-flex; align-items: center; }
+.toc-btn.cat-toc.active {
+  background: color-mix(in srgb, var(--cat-color, var(--primary)) 14%, white);
+  color: var(--on-surface);
+  border-left-color: var(--cat-color, var(--primary));
+}
+.toc-btn:disabled { opacity: 0.4; cursor: default; }
+.toc-btn:disabled:hover { background: transparent; color: var(--on-surface-variant); }
+
+/* 項目行：順位＋タイトルのみ */
+.term-item { border-left: 3px solid var(--cat-color, transparent); }
+.term-item.is-open { border-left: 3px solid var(--cat-color, var(--primary)); }
+.term-trigger {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-md);
+}
+.rank-badge {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  min-width: 3.4rem;
+  font-family: var(--font-label);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.rank-num { font-size: 1.15rem; font-weight: 600; line-height: 1; }
+.rank-unit { font-size: 0.7rem; margin-left: 0.1em; }
+.term-item.is-top .rank-num { font-size: 1.6rem; color: var(--primary); }
+.term-item.is-top .term-name { font-size: calc(var(--subhead-size) * 1.06); }
+.term-name { line-height: 1.45; }
+
+/* 詳細 */
+.item-body { padding: 0 var(--space-md) var(--space-lg) calc(3.4rem + 2 * var(--space-md)); }
+@media (max-width: 640px) { .item-body { padding: 0 var(--space-sm) var(--space-md); } }
+.item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
+  font-size: 0.82rem;
+  color: var(--on-surface-variant);
+}
+.cat-tag { display: inline-flex; align-items: center; background: var(--background); border: 1px solid var(--cat-color, var(--outline-variant)); }
+.meta-item { display: inline-flex; gap: 0.5em; align-items: baseline; }
+.meta-label {
+  font-family: var(--font-label);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.reason-box {
+  background: var(--background);
+  border-left: 2px solid var(--primary);
+  padding: var(--space-sm) var(--space-md);
+  margin: 0 0 var(--space-md);
+  max-width: 65ch;
+}
+.reason-label {
+  font-family: var(--font-label);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+.reason-box p { margin: var(--space-xs) 0 0; font-size: 0.92rem; line-height: 1.65; }
+.sources {
+  display: flex;
+  gap: 0.75em;
+  align-items: baseline;
+  font-size: 0.82rem;
+  color: var(--on-surface-variant);
+  line-height: 1.7;
+}
+.sources a { color: var(--primary); }
+
+.ref-rank { font-family: var(--font-label); font-weight: 600; margin-right: 0.5em; }
+.matrix-note { font-weight: 400; font-size: 0.78rem; color: var(--on-surface-variant); margin-top: 2px; }
+.matrix-context { white-space: normal; min-width: 9em; }
+.band-section { margin-bottom: var(--space-xl); scroll-margin-top: var(--space-md); }
+.band-section .category-header { margin-bottom: 0; }
+.band-section .term-list { border-top: 0; }

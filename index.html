@@ -3,9 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="artifact-type" content="dashboard">
-  <meta name="design-style" content="carbon">
-  <title>用語集</title>
+  <title>ランキング</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;600;700&family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="engine/style.css">
 </head>
@@ -22,33 +20,37 @@
           <span class="kpi-value" id="kpi-total">0</span>
           <span class="kpi-sub" id="kpi-total-sub"></span>
         </div>
-        <div class="kpi-tile" id="kpi-featured" hidden>
-          <span class="kpi-label" id="kpi-featured-label"></span>
-          <span class="kpi-value" id="kpi-math">0</span>
-          <span class="kpi-sub" id="kpi-featured-sub"></span>
+        <div class="kpi-tile kpi-wide">
+          <span class="kpi-label">CATEGORY MIX</span>
+          <span class="mix-bar" id="kpi-mix"></span>
+          <span class="kpi-sub" id="kpi-mix-legend"></span>
         </div>
         <div class="kpi-tile subtle">
           <span class="kpi-label">CURRENTLY VISIBLE</span>
           <span class="kpi-value" id="kpi-visible">0</span>
-          <span class="kpi-sub" id="kpi-filter-note">すべての項目を表示中</span>
+          <span class="kpi-sub" id="kpi-filter-note">全項目を表示中</span>
         </div>
         <div class="kpi-tile subtle">
           <span class="kpi-label">EXPANDED DETAILS</span>
           <span class="kpi-value" id="kpi-open">0</span>
-          <span class="kpi-sub">図解・解説を展開中の項目</span>
+          <span class="kpi-sub">解説を展開中の項目</span>
         </div>
       </div>
     </div>
   </header>
 
   <div class="page-grid">
-    <aside class="sidebar" aria-label="目次ナビゲーション">
+    <aside class="sidebar" aria-label="ナビゲーション">
       <div class="sidebar-panel">
-        <div class="sidebar-heading"><span id="toc-heading">目次ナビゲーション</span></div>
-        <ul class="toc-list" id="sidebar-toc"></ul>
+        <div class="sidebar-heading"><span>カテゴリーで絞り込み（複数可）</span></div>
+        <ul class="toc-list" id="sidebar-cats"></ul>
+      </div>
+      <div class="sidebar-panel" id="band-panel">
+        <div class="sidebar-heading"><span>順位帯へ移動</span></div>
+        <ul class="toc-list" id="band-toc"></ul>
       </div>
       <div class="sidebar-panel" id="aux-panel">
-        <div class="sidebar-heading"><span>補助リファレンス</span></div>
+        <div class="sidebar-heading"><span>補助情報</span></div>
         <ul class="toc-list" id="aux-toc"></ul>
       </div>
     </aside>
@@ -58,7 +60,7 @@
 
       <div class="mobile-nav-bar">
         <div class="field-group">
-          <label class="field-label" for="mobile-cat-select">カテゴリで絞り込み／移動</label>
+          <label class="field-label" for="mobile-cat-select">カテゴリーで絞り込み</label>
           <select id="mobile-cat-select" class="select-field"></select>
         </div>
       </div>
@@ -66,12 +68,8 @@
       <section class="toolbar" aria-label="検索・フィルター">
         <div class="toolbar-row">
           <div class="field-group">
-            <label class="field-label" for="search-input">キーワード検索（用語名・英語表記・提唱者・解説文）</label>
-            <input id="search-input" type="search" class="input-field" placeholder="例：スケーリング、Tao、グッドハート、ゲーデル、反例">
-          </div>
-          <div class="field-group compact">
-            <label class="field-label" for="type-filter">性質・分類フィルター</label>
-            <select id="type-filter" class="select-field"></select>
+            <label class="field-label" for="search-input">キーワード検索（タイトル・解説・時期・出典）</label>
+            <input id="search-input" type="search" class="input-field" placeholder="例：Lean、Anthropic、EU、雇用、ロボット">
           </div>
           <div class="toolbar-actions">
             <button type="button" class="btn btn-secondary" data-action="expand-all">表示中をすべて開く</button>
@@ -79,40 +77,43 @@
             <button type="button" class="btn btn-ghost" data-action="reset">リセット</button>
           </div>
         </div>
-        <div class="context-strip" id="quick-tags"></div>
+        <div class="context-strip">
+          <span class="field-label">カテゴリー（クリックで選択／解除・複数選択可）：</span>
+          <span class="chip-row" id="cat-chips"></span>
+        </div>
       </section>
 
       <div class="results-bar">
         <div class="results-count" id="results-status">読み込み中…</div>
-        <div class="results-count">項目をクリックすると解説と図解がインライン展開します</div>
+        <div class="results-count">項目をクリックすると詳細解説が開きます</div>
       </div>
 
-      <div id="glossary-container"></div>
+      <div id="ranking-container"></div>
 
-      <section id="usage-cautions" class="editorial-section" hidden>
+      <section id="highlights" class="editorial-section" hidden>
         <div class="category-header">
-          <h2 class="category-title"><span id="cautions-title"></span> <span class="category-badge">METHODOLOGY</span></h2>
-          <p class="category-desc" id="cautions-desc"></p>
-        </div>
-        <div class="editorial-grid" id="cautions-grid"></div>
-      </section>
-
-      <section id="context-matrix" class="editorial-section" hidden>
-        <div class="category-header">
-          <h2 class="category-title"><span id="matrix-title"></span> <span class="category-badge" id="matrix-badge"></span></h2>
-          <p class="category-desc" id="matrix-desc"></p>
+          <h2 class="category-title"><span id="highlights-title"></span> <span class="category-badge">TOP</span></h2>
+          <p class="category-desc" id="highlights-desc"></p>
         </div>
         <div class="matrix-wrap">
           <table class="matrix-table">
             <thead>
               <tr>
-                <th>議論の文脈</th>
-                <th>軸となる項目（クリックでジャンプ＆展開）</th>
+                <th>テーマ</th>
+                <th>該当する項目（クリックでジャンプ＆展開）</th>
               </tr>
             </thead>
-            <tbody id="matrix-tbody"></tbody>
+            <tbody id="highlights-tbody"></tbody>
           </table>
         </div>
+      </section>
+
+      <section id="editorial-notes" class="editorial-section" hidden>
+        <div class="category-header">
+          <h2 class="category-title"><span id="notes-title"></span> <span class="category-badge">METHODOLOGY</span></h2>
+          <p class="category-desc" id="notes-desc"></p>
+        </div>
+        <div class="editorial-grid" id="notes-grid"></div>
       </section>
     </main>
   </div>
@@ -122,9 +123,8 @@
     <span id="footer-right"></span>
   </footer>
 
-  <!--GLOSSARY_SOURCES-->
+  <!--RANKING_SOURCES-->
   <script src="engine/parser.js"></script>
-  <script src="engine/diagrams.js"></script>
   <script src="engine/app.js"></script>
 </body>
 </html>

@@ -1,7 +1,10 @@
 /*
- * 用語集 Markdown パーサー
- * content/site.md と content/categories/*.md を読み、表示エンジンが使うデータモデルに変換する。
- * 書式の説明は README.md を参照。
+ * ランキング Markdown パーサー
+ * content/site.md と、そこに列挙したランキングファイル（content/ranking.md など）を読み、
+ * 表示エンジンが使うデータモデルに変換する。書式の説明は README.md を参照。
+ *
+ * 順位はファイル内の並び順（複数ファイルなら「収録ファイル」の順につなげた並び）で自動的に決まる。
+ * 項目を入れ替える・追加する・削除するだけで、順位は振り直される。
  */
 (function (global) {
   'use strict';
@@ -58,9 +61,6 @@
     return String(v || '').split(/[,、，]/).map(s => s.trim()).filter(Boolean);
   }
 
-  const TRUE_WORDS = ['はい', 'yes', 'true', '1', 'on', '◯', '○'];
-  function truthy(v) { return TRUE_WORDS.includes(String(v || '').trim().toLowerCase()); }
-
   // ---------- ブロック分解 ----------
 
   function stripComments(text) {
@@ -105,13 +105,13 @@
     return lines.map(l => l.match(/^\s*[-*]\s+(.*)$/)).filter(Boolean).map(m => m[1].trim());
   }
 
-  // 用語ブロック： 先頭の「- キー: 値」がフィールド、それ以外が本文
+  // 項目ブロック： 先頭の「- キー: 値」がフィールド、それ以外が本文
   function parseFields(lines) {
     const fields = {};
     const rest = [];
     let inFields = true;
     lines.forEach(l => {
-      const m = inFields && l.match(/^\s*[-*]\s+([^:：]+?)\s*[:：]\s*(.*)$/);
+      const m = inFields && l.match(/^\s*[-*]\s+([^:：\[\]]+?)\s*[:：]\s*(.*)$/);
       if (m) { fields[m[1].trim()] = m[2].trim(); return; }
       if (l.trim() !== '') inFields = false;
       rest.push(l);
@@ -122,13 +122,11 @@
   // フィールド名の別名（日本語・英語のどちらでも書ける）
   const FIELD_ALIASES = {
     id: ['ID', 'id'],
-    en: ['英語', '英語表記', 'en', 'English'],
-    who: ['提唱者', '出典', '提唱者・出典', 'who'],
-    type: ['分類', '性質', 'type'],
-    tags: ['文脈', 'タグ', 'tags'],
-    viz: ['図解', 'viz'],
-    vizCap: ['図解説明', '図解キャプション', 'caption'],
-    refs: ['関連', '関連項目', 'refs'],
+    cat: ['カテゴリー', 'カテゴリ', '分類', 'category'],
+    when: ['時期', '日付', 'date'],
+    prev: ['旧順位', '前回', 'prev'],
+    sources: ['出典', 'sources'],
+    reason: ['選定理由', '理由', 'reason'],
   };
   function pick(fields, key) {
     for (const k of FIELD_ALIASES[key] || [key]) {
@@ -151,88 +149,74 @@
     const site = {
       edition: meta['版'] || '',
       kicker: meta['キッカー'] || '',
-      defaultOpen: splitList(meta['初期展開']),
+      bandSize: parseInt(meta['区切り'] || '10', 10) || 0,
       footerLeft: meta['フッター左'] || '',
       footerRight: meta['フッター右'] || '',
       title: titleSec.title,
       lead,
       files: [],
-      types: [],
-      contexts: [],
-      cautions: null,
-      matrix: null,
+      categories: [],
+      highlights: null,
+      notes: null,
     };
 
     const filesSec = find('収録ファイル');
     if (filesSec) site.files = parseList(filesSec.lines);
 
-    const typeSec = find('分類');
-    if (typeSec) site.types = parseTable(typeSec.lines).map(r => ({ id: r[0], label: r[1] || r[0], filterLabel: r[2] || r[1] || r[0] }));
+    const catSec = find('カテゴリー') || find('カテゴリ');
+    if (catSec) {
+      site.categories = parseTable(catSec.lines).map(r => ({
+        id: r[0], name: r[1] || r[0], color: r[2] || '', desc: r[3] || '',
+      }));
+    }
 
-    const ctxSec = find('文脈タグ');
-    if (ctxSec) site.contexts = parseTable(ctxSec.lines).map(r => ({ id: r[0], label: r[1] || r[0], cat: r[2] || '' }));
-
-    // 「利用上の注意」：### ごとにカード
-    const cauSec = h2.find(s => s.title && s.title.startsWith('利用上の注意'));
-    if (cauSec) {
-      const parts = sections(cauSec.lines, 3);
-      site.cautions = {
-        title: cauSec.title,
-        desc: paragraphs(parts[0].lines).join(' '),
-        items: parts.slice(1).map(p => ({ title: p.title, body: paragraphs(p.lines) })),
+    // 「読みどころ」：表の1列目がテーマ、2列目が順位（カンマ区切り）
+    const hlSec = h2.find(s => s.title && s.title.includes('読みどころ'));
+    if (hlSec) {
+      site.highlights = {
+        title: hlSec.title,
+        desc: paragraphs(hlSec.lines.filter(l => !/^\s*\|/.test(l))).join(' '),
+        // タイトルに「、」を含むことがあるので、半角・全角のカンマだけで区切る
+        rows: parseTable(hlSec.lines).map(r => ({ theme: r[0], keys: String(r[1] || '').split(/[,，]/).map(x => x.trim()).filter(Boolean), note: r[2] || '' })),
       };
     }
 
-    // 「早見表」：表の1列目が文脈、2列目が項目（カンマ区切り）
-    const mxSec = h2.find(s => s.title && s.title.includes('早見表'));
-    if (mxSec) {
-      const desc = paragraphs(mxSec.lines.filter(l => !/^\s*\|/.test(l))).join(' ');
-      site.matrix = {
-        title: mxSec.title,
-        desc,
-        rows: parseTable(mxSec.lines).map(r => ({ context: r[0], items: splitList(r[1]) })),
+    // 「編集ノート」：### ごとにカード
+    const noteSec = h2.find(s => s.title && s.title.startsWith('編集ノート'));
+    if (noteSec) {
+      const parts = sections(noteSec.lines, 3);
+      site.notes = {
+        title: noteSec.title,
+        desc: paragraphs(parts[0].lines).join(' '),
+        items: parts.slice(1).map(p => ({ title: p.title, body: paragraphs(p.lines) })),
       };
     }
     return site;
   }
 
-  // ---------- カテゴリファイル ----------
+  // ---------- ランキングファイル ----------
 
-  function parseCategory(text, fileName, index) {
-    const { meta, body } = frontMatter(stripComments(text));
-    const lines = body.split('\n');
-    const top = sections(lines, 1);
-    const catSec = top.find(s => s.title) || { title: fileName, lines: top[0].lines };
-    const parts = sections(catSec.lines, 2);
-    const cat = {
-      id: meta['ID'] || meta['id'] || ('cat-' + (index + 1)),
-      num: meta['番号'] || '',
-      name: catSec.title,
-      desc: paragraphs(parts[0].lines).join(' '),
-      isNew: truthy(meta['新規']),
-      highlight: meta['注目表示'] || '',
-      file: fileName,
-    };
-    const terms = parts.slice(1).map(p => {
+  function parseRankingFile(text, fileName) {
+    const { body } = frontMatter(stripComments(text));
+    const parts = sections(body.split('\n'), 2);
+    return parts.slice(1).map(p => {
       const { fields, rest } = parseFields(p.lines);
       const descParas = paragraphs(rest);
+      const reason = pick(fields, 'reason');
+      const sources = pick(fields, 'sources');
       return {
         id: pick(fields, 'id') || p.title,
-        cat: cat.id,
-        name: p.title,
-        en: pick(fields, 'en'),
-        who: pick(fields, 'who'),
-        typeRaw: pick(fields, 'type'),
-        tagsRaw: splitList(pick(fields, 'tags')),
-        viz: pick(fields, 'viz'),
-        vizCap: pick(fields, 'vizCap'),
-        refsRaw: splitList(pick(fields, 'refs')),
+        title: p.title,
+        catRaw: pick(fields, 'cat'),
+        when: pick(fields, 'when'),
+        prev: pick(fields, 'prev'),
+        sources,
+        reason,
         descParas,
-        searchText: plainText([p.title, pick(fields, 'en'), pick(fields, 'who'), descParas.join(' ')].join(' ')).toLowerCase(),
+        searchText: plainText([p.title, pick(fields, 'when'), reason, descParas.join(' '), sources].join(' ')).toLowerCase(),
         file: fileName,
       };
     });
-    return { cat, terms };
   }
 
   // ---------- 全体を組み立てて参照を解決 ----------
@@ -240,62 +224,44 @@
   function buildModel(siteText, fileTexts) {
     const site = parseSite(siteText);
     const warnings = [];
-    const categories = [];
-    const terms = [];
+    const items = [];
 
-    site.files.forEach((f, i) => {
+    site.files.forEach(f => {
       if (fileTexts[f] == null) { warnings.push(`ファイルが読み込めません: ${f}`); return; }
-      const { cat, terms: ts } = parseCategory(fileTexts[f], f, i);
-      categories.push(cat);
-      ts.forEach(t => terms.push(t));
+      parseRankingFile(fileTexts[f], f).forEach(it => items.push(it));
     });
 
-    // ID・名前のどちらでも引けるように
+    // 順位 = 並び順
+    items.forEach((it, i) => { it.rank = i + 1; });
+
+    const catKey = {};
+    site.categories.forEach(c => { catKey[c.id] = c.id; catKey[c.name] = c.id; });
+
+    const itemMap = {};
     const byKey = {};
-    const termMap = {};
-    terms.forEach(t => {
-      if (termMap[t.id]) warnings.push(`IDが重複しています: ${t.id}（${t.file}）`);
-      termMap[t.id] = t;
-      byKey[t.id] = t;
-      byKey[t.name] = t;
-    });
-    const resolve = (key, where) => {
-      const t = byKey[key];
-      if (!t) warnings.push(`見つからない参照「${key}」（${where}）`);
-      return t ? t.id : null;
-    };
-
-    const typeKey = {};
-    site.types.forEach(ty => { typeKey[ty.id] = ty.id; typeKey[ty.label] = ty.id; typeKey[ty.filterLabel] = ty.id; });
-    const ctxKey = {};
-    site.contexts.forEach(c => { ctxKey[c.id] = c.id; ctxKey[c.label] = c.id; });
-
-    // 「経験則」のような略記も、該当する分類が1つだけなら受け付ける
-    site.types.forEach(ty => [ty.label, ty.filterLabel].forEach(lbl => lbl.split(/[・\/]/).forEach(part => {
-      if (!part) return;
-      if (typeKey[part] === undefined) typeKey[part] = ty.id;
-      else if (typeKey[part] !== ty.id && !site.types.some(x => x.id === part)) typeKey[part] = null;
-    })));
-
-    terms.forEach(t => {
-      t.type = typeKey[t.typeRaw] || t.typeRaw;
-      if (t.typeRaw && !typeKey[t.typeRaw]) warnings.push(`未定義の分類「${t.typeRaw}」（${t.name}）`);
-      t.tags = t.tagsRaw.map(x => {
-        if (!ctxKey[x]) warnings.push(`未定義の文脈タグ「${x}」（${t.name}）`);
-        return ctxKey[x] || x;
-      });
-      t.refs = t.refsRaw.map(r => resolve(r, t.name)).filter(Boolean);
+    items.forEach(it => {
+      if (itemMap[it.id]) warnings.push(`IDが重複しています: ${it.id}（${it.rank}位）`);
+      itemMap[it.id] = it;
+      byKey[it.id] = it;
+      byKey[it.title] = it;
+      byKey[String(it.rank)] = it;
+      it.cat = catKey[it.catRaw] || '';
+      if (!it.catRaw) warnings.push(`カテゴリーが未指定です（${it.rank}位 ${it.title}）`);
+      else if (!it.cat) warnings.push(`未定義のカテゴリー「${it.catRaw}」（${it.rank}位 ${it.title}）`);
     });
 
-    if (site.matrix) {
-      site.matrix.rows.forEach(row => {
-        row.items = row.items.map(k => resolve(k, '早見表: ' + row.context)).filter(Boolean);
+    if (site.highlights) {
+      site.highlights.rows.forEach(row => {
+        row.items = row.keys.map(k => {
+          const it = byKey[k.replace(/位$/, '')];
+          if (!it) warnings.push(`見つからない参照「${k}」（読みどころ: ${row.theme}）`);
+          return it ? it.id : null;
+        }).filter(Boolean);
       });
     }
-    site.defaultOpen = site.defaultOpen.map(k => resolve(k, '初期展開')).filter(Boolean);
 
-    return { site, categories, terms, termMap, warnings };
+    return { site, items, itemMap, warnings };
   }
 
-  global.GlossaryParser = { buildModel, parseSite, escapeHtml, inlineMd };
+  global.RankingParser = { buildModel, parseSite, escapeHtml, inlineMd };
 })(window);

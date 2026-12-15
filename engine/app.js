@@ -1,19 +1,16 @@
 /*
- * 用語集 表示エンジン
+ * ランキング 表示エンジン
  * Markdown コンテンツを読み込み（または build 時に埋め込まれたものを使い）、ページを描画する。
  */
 (function () {
   'use strict';
 
-  const { buildModel, parseSite, escapeHtml, inlineMd } = window.GlossaryParser;
-  const { vizBadgeName, renderDiagramSVG } = window.GlossaryDiagrams;
+  const { buildModel, parseSite, escapeHtml, inlineMd } = window.RankingParser;
   const CONTENT_BASE = 'content/';
 
-  let M = null; // { site, categories, terms, termMap, warnings }
+  let M = null; // { site, items, itemMap, warnings }
   const state = {
-    activeCat: 'all',
-    activeContext: 'all',
-    typeFilter: 'all',
+    cats: new Set(),   // 空 = すべてのカテゴリー
     search: '',
     openIds: new Set(),
   };
@@ -33,7 +30,7 @@
 
   async function loadSources() {
     // build.py が埋め込んだデータがあればそれを使う（file:// で開いても動く）
-    const embedded = $('glossary-sources');
+    const embedded = $('ranking-sources');
     if (embedded) return JSON.parse(embedded.textContent);
 
     const siteText = await fetchText('site.md');
@@ -46,7 +43,7 @@
   }
 
   function showLoadError(err) {
-    $('glossary-container').innerHTML = `<div class="empty-state">
+    $('ranking-container').innerHTML = `<div class="empty-state">
       <h3>コンテンツを読み込めませんでした</h3>
       <p>ブラウザはファイルを直接開いた状態（file://）では Markdown を読み込めません。<br>
       フォルダで <code>python3 tools/serve.py</code> を実行してローカルサーバー経由で開くか、
@@ -58,53 +55,71 @@
 
   // ---------- 補助 ----------
 
-  function typeInfo(type) {
-    return M.site.types.find(t => t.id === type) || { id: type, label: type || '—', filterLabel: type };
+  function catInfo(id) {
+    return M.site.categories.find(c => c.id === id) || { id: '', name: '未分類', color: '' };
+  }
+  function catStyle(id) {
+    const c = catInfo(id);
+    return c.color ? ` style="--cat-color:${attr(c.color)}"` : '';
   }
 
   function paras(list, cls) {
     return list.map(p => `<p${cls ? ` class="${cls}"` : ''}>${inlineMd(p)}</p>`).join('');
   }
 
-  function refButton(t) {
-    return `<button type="button" class="ref-link" data-action="jump" data-id="${attr(t.id)}">${esc(t.name)}</button>`;
+  function refButton(it) {
+    return `<button type="button" class="ref-link" data-action="jump" data-id="${attr(it.id)}"><span class="ref-rank">${it.rank}位</span>${esc(it.title)}</button>`;
   }
 
   function setOpenKpi() { $('kpi-open').textContent = String(state.openIds.size); }
 
-  // ---------- 静的部分（ヘッダー・ツールバー・フッター） ----------
+  function catCounts() {
+    const counts = {};
+    M.items.forEach(it => { counts[it.cat] = (counts[it.cat] || 0) + 1; });
+    return counts;
+  }
+
+  // ---------- URL（#cat=tech,law / #rank=12） ----------
+
+  function readHash() {
+    const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+    const params = new URLSearchParams(h);
+    const cats = (params.get('cat') || '').split(',').filter(id => M.site.categories.some(c => c.id === id));
+    state.cats = new Set(cats);
+    const rank = parseInt(params.get('rank') || '', 10);
+    return M.items.find(it => it.rank === rank) || null;
+  }
+
+  function writeHash() {
+    const h = state.cats.size ? '#cat=' + [...state.cats].join(',') : '';
+    if (h !== location.hash) history.replaceState(null, '', h || location.pathname + location.search);
+  }
+
+  // ---------- 静的部分（ヘッダー・フッター） ----------
 
   function renderChrome() {
     const s = M.site;
-    const catCount = M.categories.length;
     document.title = s.title.replace(/\*/g, '');
     $('masthead-kicker').innerHTML =
       (s.edition ? `<span class="pill">${esc(s.edition)}</span>` : '') + `<span>${esc(s.kicker)}</span>`;
     $('masthead-title').innerHTML = inlineMd(s.title);
     $('masthead-lead').innerHTML = s.lead.map(inlineMd).join('<br>');
-    $('kpi-total-sub').textContent = `${catCount}カテゴリ収録（重複なし）`;
+    $('kpi-total').textContent = String(M.items.length);
+    $('kpi-total-sub').textContent = `${s.categories.length}カテゴリー`;
 
-    const featured = M.categories.find(c => c.isNew);
-    const featTile = $('kpi-featured');
-    if (featured) {
-      featTile.hidden = false;
-      $('kpi-featured-label').textContent = `NEW CATEGORY ${featured.num}`;
-      $('kpi-math').textContent = String(M.terms.filter(t => t.cat === featured.id).length);
-      $('kpi-featured-sub').textContent = featured.highlight || featured.name;
-    } else {
-      featTile.hidden = true;
-    }
-
-    $('toc-heading').textContent = `目次ナビゲーション (${catCount}カテゴリ)`;
-
-    $('type-filter').innerHTML = `<option value="all">すべて表示</option>` +
-      s.types.map(t => `<option value="${attr(t.id)}">${esc(t.filterLabel)}</option>`).join('');
+    // カテゴリー構成バー
+    const counts = catCounts();
+    const total = M.items.length || 1;
+    $('kpi-mix').innerHTML = s.categories.map(c =>
+      `<span class="mix-seg" title="${attr(c.name)} ${counts[c.id] || 0}件" style="flex:${counts[c.id] || 0};background:${attr(c.color || 'var(--outline)')}"></span>`).join('');
+    $('kpi-mix-legend').textContent = s.categories.map(c => `${c.name} ${counts[c.id] || 0}`).join(' ／ ');
+    void total;
 
     let aux = '';
-    if (s.cautions) aux += `<li><button type="button" class="toc-btn" data-action="section" data-id="usage-cautions">
-        <span class="toc-label">${esc(s.cautions.title)}（${s.cautions.items.length}つの視点）</span><span class="toc-num">NOTE</span></button></li>`;
-    if (s.matrix) aux += `<li><button type="button" class="toc-btn" data-action="section" data-id="context-matrix">
-        <span class="toc-label">${esc(s.matrix.title)}</span><span class="toc-num">MAP</span></button></li>`;
+    if (s.highlights) aux += `<li><button type="button" class="toc-btn" data-action="section" data-id="highlights">
+        <span class="toc-label">${esc(s.highlights.title)}</span><span class="toc-num">TOP</span></button></li>`;
+    if (s.notes) aux += `<li><button type="button" class="toc-btn" data-action="section" data-id="editorial-notes">
+        <span class="toc-label">${esc(s.notes.title)}</span><span class="toc-num">NOTE</span></button></li>`;
     $('aux-toc').innerHTML = aux;
     $('aux-panel').hidden = !aux;
 
@@ -116,84 +131,100 @@
       w.hidden = false;
       w.innerHTML = `<strong>データの確認が必要な箇所（${M.warnings.length}件）</strong><ul>` +
         M.warnings.map(x => `<li>${esc(x)}</li>`).join('') + `</ul>`;
-      M.warnings.forEach(x => console.warn('[glossary]', x));
+      M.warnings.forEach(x => console.warn('[ranking]', x));
     }
   }
 
   // ---------- 絞り込み ----------
 
-  function getFilteredTerms() {
+  function getFilteredItems() {
     const q = state.search.trim().toLowerCase();
-    return M.terms.filter(t => {
-      if (state.activeCat !== 'all' && t.cat !== state.activeCat) return false;
-      if (state.activeContext !== 'all' && !t.tags.includes(state.activeContext)) return false;
-      if (state.typeFilter !== 'all' && t.type !== state.typeFilter) return false;
-      if (q && !t.searchText.includes(q)) return false;
+    return M.items.filter(it => {
+      if (state.cats.size && !state.cats.has(it.cat)) return false;
+      if (q && !it.searchText.includes(q)) return false;
       return true;
     });
   }
 
-  function renderSidebarAndSelect() {
-    const counts = {};
-    M.terms.forEach(t => { counts[t.cat] = (counts[t.cat] || 0) + 1; });
-    const total = M.terms.length;
+  function renderFilters() {
+    const counts = catCounts();
+    const total = M.items.length;
+    const all = state.cats.size === 0;
 
-    let tocHtml = `<li><button type="button" class="toc-btn ${state.activeCat === 'all' ? 'active' : ''}" data-action="cat" data-id="all">
-      <span class="toc-label">すべてのカテゴリ</span><span class="toc-num">${total}</span></button></li>`;
-    let selHtml = `<option value="all">すべてのカテゴリ (${total})</option>`;
-
-    M.categories.forEach(c => {
-      const cnt = counts[c.id] || 0;
-      const label = `${c.num ? c.num + '. ' : ''}${c.name}`;
-      tocHtml += `<li><button type="button" class="toc-btn ${state.activeCat === c.id ? 'active' : ''} ${c.isNew ? 'is-new-cat' : ''}" data-action="cat" data-id="${attr(c.id)}">
-        <span class="toc-label">${esc(label)}</span><span class="toc-num">${cnt}</span></button></li>`;
-      selHtml += `<option value="${attr(c.id)}" ${state.activeCat === c.id ? 'selected' : ''}>${esc(label)} (${cnt})</option>`;
+    // サイドバー
+    let toc = `<li><button type="button" class="toc-btn ${all ? 'active' : ''}" data-action="cat-all">
+      <span class="toc-label">すべてのカテゴリー</span><span class="toc-num">${total}</span></button></li>`;
+    M.site.categories.forEach(c => {
+      const on = state.cats.has(c.id);
+      toc += `<li><button type="button" class="toc-btn cat-toc ${on ? 'active' : ''}" data-action="cat" data-id="${attr(c.id)}" aria-pressed="${on}"${catStyle(c.id)}>
+        <span class="toc-label"><span class="cat-dot" aria-hidden="true"></span>${esc(c.name)}</span><span class="toc-num">${counts[c.id] || 0}</span></button></li>`;
     });
-    $('sidebar-toc').innerHTML = tocHtml;
-    $('mobile-cat-select').innerHTML = selHtml;
+    $('sidebar-cats').innerHTML = toc;
+
+    // ツールバーのチップ
+    let chips = `<button type="button" class="context-chip ${all ? 'active' : ''}" data-action="cat-all">すべて</button>`;
+    M.site.categories.forEach(c => {
+      const on = state.cats.has(c.id);
+      chips += `<button type="button" class="context-chip cat-chip ${on ? 'active' : ''}" data-action="cat" data-id="${attr(c.id)}" aria-pressed="${on}"${catStyle(c.id)}>
+        <span class="cat-dot" aria-hidden="true"></span>${esc(c.name)}<span class="chip-count">${counts[c.id] || 0}</span></button>`;
+    });
+    $('cat-chips').innerHTML = chips;
+
+    // モバイル用セレクト（1つだけ選ぶ簡易版）
+    let sel = `<option value="all">すべてのカテゴリー (${total})</option>`;
+    M.site.categories.forEach(c => {
+      const only = state.cats.size === 1 && state.cats.has(c.id);
+      sel += `<option value="${attr(c.id)}" ${only ? 'selected' : ''}>${esc(c.name)} (${counts[c.id] || 0})</option>`;
+    });
+    if (state.cats.size > 1) sel += `<option value="" selected>複数のカテゴリーを選択中</option>`;
+    $('mobile-cat-select').innerHTML = sel;
   }
 
-  function renderQuickContexts() {
-    let html = `<span class="field-label">文脈クイック選択：</span>`;
-    M.site.contexts.forEach(ctx => {
-      html += `<button type="button" class="context-chip ${state.activeContext === ctx.id ? 'active' : ''}" data-action="context" data-id="${attr(ctx.id)}">${esc(ctx.label)}</button>`;
-    });
-    $('quick-tags').innerHTML = html;
+  function renderBandNav(filtered) {
+    const size = M.site.bandSize;
+    if (!size) { $('band-panel').hidden = true; return; }
+    $('band-panel').hidden = false;
+    const bands = {};
+    filtered.forEach(it => { const b = Math.floor((it.rank - 1) / size); bands[b] = (bands[b] || 0) + 1; });
+    const nBands = Math.ceil(M.items.length / size);
+    let html = '';
+    for (let b = 0; b < nBands; b++) {
+      const from = b * size + 1, to = Math.min((b + 1) * size, M.items.length);
+      const n = bands[b] || 0;
+      html += `<li><button type="button" class="toc-btn" data-action="section" data-id="band-${b}" ${n ? '' : 'disabled'}>
+        <span class="toc-label">${from}〜${to}位</span><span class="toc-num">${n}</span></button></li>`;
+    }
+    $('band-toc').innerHTML = html;
   }
 
-  // ---------- 用語 ----------
+  // ---------- 項目 ----------
 
-  function buildTermBodyHtml(term) {
-    const refs = term.refs.map(id => M.termMap[id]).filter(Boolean);
-    const refsHtml = refs.length
-      ? `<div class="term-refs"><span class="term-refs-label">関連項目：</span>${refs.map(refButton).join('')}</div>`
-      : '';
-    const diagram = term.viz ? `<aside class="diagram-card">
-        <div class="diagram-header"><span>VISUAL MODEL</span><span>${esc(vizBadgeName(term.viz))}</span></div>
-        <div class="diagram-svg-wrap">${renderDiagramSVG(term)}</div>
-        <p class="diagram-caption">${inlineMd(term.vizCap)}</p>
-      </aside>` : '';
-    return `<div class="term-body">
-      <div>
-        ${term.who ? `<div class="term-proposer-box"><strong>提唱者・出典：</strong>${inlineMd(term.who)}</div>` : ''}
-        ${paras(term.descParas, 'term-prose')}
-        ${refsHtml}
-      </div>
-      ${diagram}
+  function buildItemBodyHtml(it) {
+    const c = catInfo(it.cat);
+    const meta = [
+      `<span class="type-tag cat-tag"${catStyle(it.cat)}><span class="cat-dot" aria-hidden="true"></span>${esc(c.name)}</span>`,
+      it.when ? `<span class="meta-item"><span class="meta-label">時期</span>${esc(it.when)}</span>` : '',
+      it.prev ? `<span class="meta-item"><span class="meta-label">旧版</span>${esc(it.prev)}</span>` : '',
+    ].join('');
+    return `<div class="item-body">
+      <div class="item-meta">${meta}</div>
+      ${paras(it.descParas, 'term-prose')}
+      ${it.reason ? `<div class="reason-box"><span class="reason-label">選定理由</span><p>${inlineMd(it.reason)}</p></div>` : ''}
+      ${it.sources ? `<div class="sources"><span class="meta-label">出典</span><span>${inlineMd(it.sources)}</span></div>` : ''}
     </div>`;
   }
 
-  function termEl(id) {
-    return document.querySelector(`article.term-item[data-term-id="${CSS.escape(id)}"]`);
+  function itemEl(id) {
+    return document.querySelector(`article.term-item[data-item-id="${CSS.escape(id)}"]`);
   }
 
-  function setTermOpen(id, open) {
-    const el = termEl(id);
+  function setItemOpen(id, open) {
+    const el = itemEl(id);
     if (!el) return;
     if (open) {
       const inner = el.querySelector('.term-panel-inner');
       if (inner && inner.dataset.loaded !== '1') {
-        inner.innerHTML = buildTermBodyHtml(M.termMap[id]);
+        inner.innerHTML = buildItemBodyHtml(M.itemMap[id]);
         inner.dataset.loaded = '1';
       }
     }
@@ -201,138 +232,123 @@
     el.querySelector('.term-trigger').setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  function renderGlossary() {
-    const container = $('glossary-container');
-    const filtered = getFilteredTerms();
-    const total = M.terms.length;
+  function itemHtml(it) {
+    const isOpen = state.openIds.has(it.id);
+    return `<article class="term-item ${isOpen ? 'is-open' : ''} ${it.rank <= 10 ? 'is-top' : ''}" data-item-id="${attr(it.id)}"${catStyle(it.cat)}>
+      <button type="button" class="term-trigger" aria-expanded="${isOpen}" data-action="toggle" data-id="${attr(it.id)}">
+        <span class="rank-badge"><span class="rank-num">${it.rank}</span><span class="rank-unit">位</span></span>
+        <span class="term-name">${esc(it.title)}</span>
+        <span class="term-chevron" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </button>
+      <div class="term-panel">
+        <div class="term-panel-inner" data-loaded="${isOpen ? '1' : '0'}">${isOpen ? buildItemBodyHtml(it) : ''}</div>
+      </div>
+    </article>`;
+  }
 
-    $('kpi-total').textContent = String(total);
+  function renderRanking() {
+    const container = $('ranking-container');
+    const filtered = getFilteredItems();
+    const total = M.items.length;
+
     $('kpi-visible').textContent = String(filtered.length);
     setOpenKpi();
-    $('kpi-filter-note').textContent = filtered.length === total
-      ? `全${M.categories.length}カテゴリ・全項目を表示中`
-      : '絞り込み条件に一致した項目';
+    const catNames = [...state.cats].map(id => catInfo(id).name);
+    $('kpi-filter-note').textContent = catNames.length ? catNames.join('・') : (state.search ? 'キーワードで絞り込み中' : '全項目を表示中');
     $('results-status').innerHTML = `該当項目：<strong>${filtered.length}</strong> / ${total} 件`;
+    renderBandNav(filtered);
 
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state">
         <h3>一致する項目が見つかりませんでした</h3>
-        <p>検索キーワードやカテゴリフィルターの条件を変更するか、リセットして全項目を表示してください。</p>
+        <p>検索キーワードやカテゴリーの条件を変更するか、リセットして全項目を表示してください。</p>
         <button type="button" class="btn btn-primary" data-action="reset">フィルターをリセット</button>
       </div>`;
       return;
     }
 
-    const byCat = {};
-    filtered.forEach(t => { (byCat[t.cat] = byCat[t.cat] || []).push(t); });
-
-    let html = '';
-    M.categories.forEach(cat => {
-      const list = byCat[cat.id];
-      if (!list || !list.length) return;
-      html += `<section class="category-section" id="${attr(cat.id)}">
-        <div class="category-header">
-          <h2 class="category-title">
-            <span>${esc(cat.num ? cat.num + '. ' : '')}${esc(cat.name)}</span>
-            <span class="category-badge">${list.length} 項目</span>
-          </h2>
-          <p class="category-desc">${inlineMd(cat.desc)}</p>
-        </div>
-        <div class="term-list">`;
-
-      list.forEach(term => {
-        const isOpen = state.openIds.has(term.id);
-        const ty = typeInfo(term.type);
-        html += `<article class="term-item ${isOpen ? 'is-open' : ''}" data-term-id="${attr(term.id)}">
-          <button type="button" class="term-trigger" aria-expanded="${isOpen}" data-action="toggle" data-id="${attr(term.id)}">
-            <div class="term-head-main">
-              <div class="term-title-row">
-                <span class="term-name">${esc(term.name)}</span>
-                <span class="term-en">${esc(term.en)}</span>
-              </div>
-              <div class="term-meta-row">
-                <span class="type-tag ${term.type === 'theorem' ? 'is-theorem' : ''}">${esc(ty.label)}</span>
-                <span>${esc(term.who.replace(/[*`]/g, ''))}</span>
-              </div>
-            </div>
-            <span class="term-chevron" aria-hidden="true">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </span>
-          </button>
-          <div class="term-panel">
-            <div class="term-panel-inner" data-loaded="${isOpen ? '1' : '0'}">${isOpen ? buildTermBodyHtml(term) : ''}</div>
-          </div>
-        </article>`;
-      });
-      html += `</div></section>`;
+    const size = M.site.bandSize;
+    if (!size) {
+      container.innerHTML = `<div class="term-list">${filtered.map(itemHtml).join('')}</div>`;
+      return;
+    }
+    const bands = [];
+    filtered.forEach(it => {
+      const b = Math.floor((it.rank - 1) / size);
+      if (!bands.length || bands[bands.length - 1].b !== b) bands.push({ b, list: [] });
+      bands[bands.length - 1].list.push(it);
     });
-    container.innerHTML = html;
+    container.innerHTML = bands.map(({ b, list }) => {
+      const from = b * size + 1, to = Math.min((b + 1) * size, total);
+      return `<section class="category-section band-section" id="band-${b}">
+        <div class="category-header">
+          <h2 class="category-title"><span>${from}〜${to}位</span>
+            <span class="category-badge">${list.length} 項目</span></h2>
+        </div>
+        <div class="term-list">${list.map(itemHtml).join('')}</div>
+      </section>`;
+    }).join('');
   }
 
   function renderEditorialSections() {
     const s = M.site;
-    const cau = $('usage-cautions');
-    if (s.cautions) {
-      cau.hidden = false;
-      $('cautions-title').textContent = s.cautions.title;
-      $('cautions-desc').innerHTML = inlineMd(s.cautions.desc);
-      $('cautions-grid').innerHTML = s.cautions.items.map(c =>
-        `<div class="caution-card"><h3>${inlineMd(c.title)}</h3>${paras(c.body)}</div>`).join('');
-    } else cau.hidden = true;
-
-    const mx = $('context-matrix');
-    if (s.matrix) {
-      mx.hidden = false;
-      $('matrix-title').textContent = s.matrix.title;
-      $('matrix-badge').textContent = `${s.matrix.rows.length} CONTEXTS`;
-      $('matrix-desc').innerHTML = inlineMd(s.matrix.desc);
-      $('matrix-tbody').innerHTML = s.matrix.rows.map(row => `<tr>
-          <td class="matrix-context">${esc(row.context)}</td>
-          <td><div class="matrix-links">${row.items.map(id => refButton(M.termMap[id])).join('')}</div></td>
+    const hl = $('highlights');
+    if (s.highlights) {
+      hl.hidden = false;
+      $('highlights-title').textContent = s.highlights.title;
+      $('highlights-desc').innerHTML = inlineMd(s.highlights.desc);
+      $('highlights-tbody').innerHTML = s.highlights.rows.map(row => `<tr>
+          <td class="matrix-context">${esc(row.theme)}${row.note ? `<div class="matrix-note">${inlineMd(row.note)}</div>` : ''}</td>
+          <td><div class="matrix-links">${row.items.map(id => refButton(M.itemMap[id])).join('')}</div></td>
         </tr>`).join('');
-    } else mx.hidden = true;
+    } else hl.hidden = true;
+
+    const nt = $('editorial-notes');
+    if (s.notes) {
+      nt.hidden = false;
+      $('notes-title').textContent = s.notes.title;
+      $('notes-desc').innerHTML = inlineMd(s.notes.desc);
+      $('notes-grid').innerHTML = s.notes.items.map(c =>
+        `<div class="caution-card"><h3>${inlineMd(c.title)}</h3>${paras(c.body)}</div>`).join('');
+    } else nt.hidden = true;
   }
 
   // ---------- 操作 ----------
 
   function rerenderAll() {
-    renderSidebarAndSelect();
-    renderQuickContexts();
-    renderGlossary();
+    renderFilters();
+    renderRanking();
+    writeHash();
   }
 
   function scrollTo(el, block) {
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block });
   }
 
-  function toggleTerm(id) {
+  function toggleItem(id) {
     const open = !state.openIds.has(id);
     if (open) state.openIds.add(id); else state.openIds.delete(id);
-    setTermOpen(id, open);
+    setItemOpen(id, open);
     setOpenKpi();
   }
 
-  function selectCategory(catId) {
-    state.activeCat = catId;
-    state.activeContext = 'all';
+  function toggleCategory(catId) {
+    if (state.cats.has(catId)) state.cats.delete(catId); else state.cats.add(catId);
+    if (state.cats.size === M.site.categories.length) state.cats.clear();
     rerenderAll();
-    if (catId !== 'all') scrollTo($(catId), 'start');
   }
 
-  function selectContext(ctxId) {
-    const ctx = M.site.contexts.find(c => c.id === ctxId);
-    state.activeContext = ctxId;
-    state.activeCat = (ctx && ctx.cat) ? ctx.cat : 'all';
+  function selectOnlyCategory(catId) {
+    state.cats = new Set(catId && catId !== 'all' ? [catId] : []);
     rerenderAll();
   }
 
   function clearFilters() {
-    state.activeCat = 'all';
-    state.activeContext = 'all';
-    state.typeFilter = 'all';
+    state.cats.clear();
     state.search = '';
     $('search-input').value = '';
-    $('type-filter').value = 'all';
   }
 
   function resetFilters() {
@@ -341,43 +357,43 @@
   }
 
   function expandAllVisible() {
-    getFilteredTerms().forEach(t => { state.openIds.add(t.id); setTermOpen(t.id, true); });
+    getFilteredItems().forEach(it => { state.openIds.add(it.id); setItemOpen(it.id, true); });
     setOpenKpi();
   }
 
   function collapseAll() {
-    state.openIds.forEach(id => setTermOpen(id, false));
+    state.openIds.forEach(id => setItemOpen(id, false));
     state.openIds.clear();
     setOpenKpi();
   }
 
-  function jumpToTerm(id) {
-    const needsReset = state.activeCat !== 'all' || state.activeContext !== 'all' || state.typeFilter !== 'all' || state.search !== '';
+  function jumpToItem(id) {
+    const it = M.itemMap[id];
+    const hidden = !getFilteredItems().includes(it);
     state.openIds.add(id);
-    if (needsReset) { clearFilters(); rerenderAll(); }
-    else { setTermOpen(id, true); setOpenKpi(); }
-    scrollTo(termEl(id), 'center');
+    if (hidden) { clearFilters(); rerenderAll(); }
+    else { setItemOpen(id, true); setOpenKpi(); }
+    scrollTo(itemEl(id), 'center');
   }
 
   function bindEvents() {
     document.addEventListener('click', e => {
       const btn = e.target.closest('[data-action]');
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const id = btn.dataset.id;
       switch (btn.dataset.action) {
-        case 'toggle': toggleTerm(id); break;
-        case 'jump': jumpToTerm(id); break;
-        case 'cat': selectCategory(id); break;
-        case 'context': selectContext(id); break;
+        case 'toggle': toggleItem(id); break;
+        case 'jump': jumpToItem(id); break;
+        case 'cat': toggleCategory(id); break;
+        case 'cat-all': selectOnlyCategory('all'); break;
         case 'section': scrollTo($(id), 'start'); break;
         case 'reset': resetFilters(); break;
         case 'expand-all': expandAllVisible(); break;
         case 'collapse-all': collapseAll(); break;
       }
     });
-    $('search-input').addEventListener('input', e => { state.search = e.target.value; renderGlossary(); });
-    $('type-filter').addEventListener('change', e => { state.typeFilter = e.target.value; renderGlossary(); });
-    $('mobile-cat-select').addEventListener('change', e => selectCategory(e.target.value));
+    $('search-input').addEventListener('input', e => { state.search = e.target.value; renderRanking(); });
+    $('mobile-cat-select').addEventListener('change', e => { if (e.target.value) selectOnlyCategory(e.target.value); });
   }
 
   // ---------- 起動 ----------
@@ -392,11 +408,13 @@
       return;
     }
     M = buildModel(sources.site, sources.files);
-    M.site.defaultOpen.forEach(id => state.openIds.add(id));
-    window.GLOSSARY = M; // デバッグ用
+    window.RANKING = M; // デバッグ用
+    const target = readHash();
+    if (target) state.openIds.add(target.id);
     renderChrome();
     rerenderAll();
     renderEditorialSections();
+    if (target) scrollTo(itemEl(target.id), 'center');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

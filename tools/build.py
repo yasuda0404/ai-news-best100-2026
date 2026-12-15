@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """
-1ファイル版 HTML を作るビルドスクリプト（外部ライブラリ不要）。
+配布用ファイルを作るビルドスクリプト（外部ライブラリ不要）。
 
-  python3 tools/build.py            → dist/<フォルダ名>.html
+  python3 tools/build.py --web      → dist/web/  （アップロード用。データ分離版）
+  python3 tools/build.py            → dist/<フォルダ名>.html  （1ファイル版）
   python3 tools/build.py 出力先.html
+
+--web：index.html・engine/・content/ をそのままコピーします。ページは表示時に
+content/ の Markdown を読み込むので、公開後のランキング更新は content/ranking.md を
+上書きアップロードするだけで済みます（再ビルド不要）。
 
 index.html に engine/ の CSS・JS と content/ の Markdown をすべて埋め込むので、
 できたファイルはダブルクリック（file://）で開いても、メール添付や共有でも動きます。
@@ -28,10 +33,39 @@ def listed_files(site_text: str) -> list[str]:
 
 def site_title(site_text: str) -> str:
     m = re.search(r"^#\s+(.+)$", site_text, flags=re.M)
-    return m.group(1).replace("*", "").strip() if m else "用語集"
+    return m.group(1).replace("*", "").strip() if m else "ランキング"
+
+
+def build_web(out_dir: Path) -> int:
+    """アップロード用：エンジンとデータを別ファイルのまま dist/web/ にコピーする。"""
+    import shutil
+    site_text = (CONTENT / "site.md").read_text(encoding="utf-8")
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    (out_dir / "content").mkdir(parents=True)
+    shutil.copy2(ROOT / "index.html", out_dir / "index.html")
+    shutil.copytree(ROOT / "engine", out_dir / "engine")
+    shutil.copy2(CONTENT / "site.md", out_dir / "content" / "site.md")
+    missing = 0
+    for rel in listed_files(site_text):
+        src = CONTENT / rel
+        if not src.is_file():
+            print(f"警告: 収録ファイルが見つかりません: content/{rel}", file=sys.stderr)
+            missing += 1
+            continue
+        dst = out_dir / "content" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    print(f"作成しました: {out_dir}/  （アップロード用）")
+    for f in sorted(x for x in out_dir.rglob("*") if x.is_file()):
+        print("  ", f.relative_to(out_dir))
+    return 1 if missing else 0
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--web":
+        out = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "dist" / "web"
+        return build_web(out)
     site_text = (CONTENT / "site.md").read_text(encoding="utf-8")
     files = {}
     missing = []
@@ -59,8 +93,8 @@ def main() -> int:
 
     payload = json.dumps({"site": site_text, "files": files}, ensure_ascii=False)
     payload = payload.replace("</", "<\\/")
-    html = html.replace("<!--GLOSSARY_SOURCES-->",
-                        f'<script id="glossary-sources" type="application/json">{payload}</script>')
+    html = html.replace("<!--RANKING_SOURCES-->",
+                        f'<script id="ranking-sources" type="application/json">{payload}</script>')
 
     title = site_title(site_text)
     html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
@@ -68,7 +102,7 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / f"{ROOT.name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
-    print(f"作成しました: {out}  （カテゴリファイル {len(files)} 件）")
+    print(f"作成しました: {out}  （ランキングファイル {len(files)} 件）")
     return 1 if missing else 0
 
 

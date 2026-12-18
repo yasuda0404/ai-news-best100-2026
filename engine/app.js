@@ -204,7 +204,7 @@
     const meta = [
       `<span class="type-tag cat-tag"${catStyle(it.cat)}><span class="cat-dot" aria-hidden="true"></span>${esc(c.name)}</span>`,
       it.when ? `<span class="meta-item"><span class="meta-label">時期</span>${esc(it.when)}</span>` : '',
-      it.prev ? `<span class="meta-item"><span class="meta-label">旧版</span>${esc(it.prev)}</span>` : '',
+      // 旧順位（it.prev）はデータとして保持するが、表示しない
     ].join('');
     return `<div class="item-body">
       <div class="item-meta">${meta}</div>
